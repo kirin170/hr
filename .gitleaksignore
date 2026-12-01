@@ -1,1 +1,4 @@
 41bbeff25dcef9d0afb3d8264e25b8fb8aa83442:backend/README.md:generic-api-key:5
+3917d1af7f4a8213cf8afefa894d1a7a94dcd2bd:backend/src/dingtalk/dingtalk-oa.integration.spec.ts:generic-api-key:128
+edb304fd0570c4e64402bc3ac5c775e22aac415b:backend/src/dingtalk/dingtalk-oa.integration.spec.ts:generic-api-key:121
+a486ea2f7d83805e00eebe3870a822e480c867ba:backend/src/offers/offers.integration.spec.ts:generic-api-key:62
