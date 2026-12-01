@@ -27,15 +27,6 @@ Thumbs.db
 *.log
 npm-debug.log*
 
-# AWR local runtime state
-.awr/state.db
-.awr/state.db-*
-.awr/artifacts/
-.awr/mutations/
-.awr/cache/
-.awr/clients/
-.awr/executions/
-
 backend/.env.local
 
 # Local dev file storage
@@ -52,7 +43,3 @@ backend/.certs/
 *.jks
 *.keystore
 .envrc
-
-.awr-native/
-.awr-native.tgz
-.awr-review-draft.json
