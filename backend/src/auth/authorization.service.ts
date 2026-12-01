@@ -1,15 +1,31 @@
 import {
   BadRequestException,
+  ConflictException,
   ForbiddenException,
   Injectable,
   NotFoundException,
   UnauthorizedException,
 } from '@nestjs/common';
-import { DataScope, SensitiveField } from '@prisma/client';
-import { IdentityProvider, UserStatus } from '@prisma/client';
-import type { Prisma } from '@prisma/client';
+import { DataScope, IdentityProvider, Prisma, SensitiveField, UserStatus } from '@prisma/client';
 import type { AuthenticatedUser, SensitiveAction } from './auth.types.js';
 import { PrismaService } from '../prisma/prisma.service.js';
+
+export type UserQueryFilter = {
+  q?: string;
+  departmentId?: string;
+  includeChildren?: boolean;
+  roleCode?: string;
+};
+
+const USER_LIST_SELECT = {
+  id: true,
+  employeeNo: true,
+  displayName: true,
+  email: true,
+  status: true,
+  departmentId: true,
+  roleAssignments: { select: { role: { select: { code: true, name: true } } } },
+} satisfies Prisma.UserSelect;
 
 @Injectable()
 export class AuthorizationService {
@@ -29,15 +45,23 @@ export class AuthorizationService {
           },
         },
         groupMemberships: { select: { groupId: true } },
+        departmentMemberships: {
+          where: { department: { isActive: true } },
+          select: { departmentId: true },
+        },
       },
     });
     if (!user || user.status !== 'ACTIVE') {
       throw new UnauthorizedException('用户不存在或已停用');
     }
 
-    const departmentIds = user.departmentId
-      ? await this.departmentTree(user.departmentId)
-      : [];
+    const rootDepartmentIds = user.departmentMemberships.map(
+      ({ departmentId }) => departmentId,
+    );
+    if (!rootDepartmentIds.length && user.departmentId) {
+      rootDepartmentIds.push(user.departmentId);
+    }
+    const departmentIds = await this.departmentTree(rootDepartmentIds);
     return {
       id: user.id,
       displayName: user.displayName,
@@ -136,6 +160,48 @@ export class AuthorizationService {
             clauses.push({ departmentId: { in: actor.departmentIds } });
           }
           clauses.push({ recruiterId: actor.id });
+          clauses.push({
+            candidates: {
+              some: {
+                interviews: {
+                  some: { interviewerIds: { contains: `|${actor.id}|` } },
+                },
+              },
+            },
+          });
+          break;
+        case DataScope.ALL:
+          return {};
+      }
+    }
+    return clauses.length ? { OR: clauses } : { id: '__no_access__' };
+  }
+
+  requisitionWhere(
+    actor: AuthenticatedUser,
+    permission: string,
+  ): Prisma.JobRequisitionWhereInput {
+    const scopes = this.scopesFor(actor, permission);
+    if (scopes.includes(DataScope.ALL)) return {};
+
+    const clauses: Prisma.JobRequisitionWhereInput[] = [];
+    for (const scope of scopes) {
+      switch (scope) {
+        case DataScope.SELF:
+        case DataScope.OWN_JOBS:
+        case DataScope.PARTICIPATING:
+          clauses.push({ recruiterId: actor.id });
+          break;
+        case DataScope.DEPARTMENT:
+          if (actor.departmentIds.length) {
+            clauses.push({ departmentId: { in: actor.departmentIds } });
+          }
+          break;
+        case DataScope.DEPARTMENT_AND_PARTICIPATING:
+          if (actor.departmentIds.length) {
+            clauses.push({ departmentId: { in: actor.departmentIds } });
+          }
+          clauses.push({ recruiterId: actor.id });
           break;
         case DataScope.ALL:
           return {};
@@ -172,6 +238,46 @@ export class AuthorizationService {
     );
   }
 
+  /**
+   * 入场记录的数据范围判定，供简历入场与附件访问共用（ATS-004/ATS-005）。
+   * 调用方已通过权限守卫校验 permission，这里只判定具体记录是否在范围内。
+   */
+  async canAccessIntake(
+    actor: AuthenticatedUser,
+    permission: string,
+    intake: {
+      candidateId: string | null;
+      duplicateOfCandidateId: string | null;
+      jobId: string | null;
+      createdById: string | null;
+    },
+  ): Promise<boolean> {
+    const scopes = this.scopesFor(actor, permission);
+    if (scopes.includes(DataScope.ALL)) return true;
+
+    if (
+      intake.createdById === actor.id &&
+      (scopes.includes(DataScope.SELF) || scopes.includes(DataScope.OWN_JOBS))
+    ) {
+      return true;
+    }
+    for (const candidateId of [intake.candidateId, intake.duplicateOfCandidateId]) {
+      if (
+        candidateId &&
+        (await this.canAccessCandidate(actor, permission, candidateId))
+      ) {
+        return true;
+      }
+    }
+    if (
+      intake.jobId &&
+      (await this.canAccessJob(actor, permission, intake.jobId))
+    ) {
+      return true;
+    }
+    return false;
+  }
+
   async canAccessSensitiveField(
     actor: AuthenticatedUser,
     field: SensitiveField,
@@ -189,6 +295,33 @@ export class AuthorizationService {
       select: { canRead: true, canWrite: true },
     });
     return grants.some((grant) => (action === 'READ' ? grant.canRead : grant.canWrite));
+  }
+
+  async sensitiveFieldPermissions(
+    actor: AuthenticatedUser,
+  ): Promise<Record<SensitiveField, { canRead: boolean; canWrite: boolean }>> {
+    const grants = await this.prisma.fieldAccessGrant.findMany({
+      where: {
+        OR: [
+          { userId: actor.id },
+          ...(actor.groupIds.length ? [{ userGroupId: { in: actor.groupIds } }] : []),
+        ],
+        AND: [{ OR: [{ expiresAt: null }, { expiresAt: { gt: new Date() } }] }],
+      },
+      select: { field: true, canRead: true, canWrite: true },
+    });
+    const result: Record<SensitiveField, { canRead: boolean; canWrite: boolean }> = {
+      [SensitiveField.CANDIDATE_CONTACT]: { canRead: false, canWrite: false },
+      [SensitiveField.BACKGROUND_MATERIALS]: { canRead: false, canWrite: false },
+      [SensitiveField.BANK_STATEMENTS]: { canRead: false, canWrite: false },
+    };
+    for (const grant of grants) {
+      const entry = result[grant.field];
+      if (!entry) continue;
+      if (grant.canRead) entry.canRead = true;
+      if (grant.canWrite) entry.canWrite = true;
+    }
+    return result;
   }
 
   async assertSensitiveFieldAccess(
@@ -256,13 +389,20 @@ export class AuthorizationService {
     if (!input.code.trim() || !input.name.trim()) {
       throw new BadRequestException('用户组 code 和 name 为必填项');
     }
-    return this.prisma.userGroup.create({
-      data: {
-        code: input.code.trim(),
-        name: input.name.trim(),
-        description: input.description?.trim() || undefined,
-      },
-    });
+    try {
+      return await this.prisma.userGroup.create({
+        data: {
+          code: input.code.trim(),
+          name: input.name.trim(),
+          description: input.description?.trim() || undefined,
+        },
+      });
+    } catch (error) {
+      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
+        throw new ConflictException('用户组编码已存在');
+      }
+      throw error;
+    }
   }
 
   async createDepartment(input: {
@@ -275,20 +415,27 @@ export class AuthorizationService {
     }
     if (
       input.parentId &&
-      !(await this.prisma.department.findUnique({
-        where: { id: input.parentId },
+      !(await this.prisma.department.findFirst({
+        where: { id: input.parentId, isActive: true },
         select: { id: true },
       }))
     ) {
       throw new NotFoundException('上级部门不存在');
     }
-    return this.prisma.department.create({
-      data: {
-        code: input.code.trim(),
-        name: input.name.trim(),
-        parentId: input.parentId,
-      },
-    });
+    try {
+      return await this.prisma.department.create({
+        data: {
+          code: input.code.trim(),
+          name: input.name.trim(),
+          parentId: input.parentId,
+        },
+      });
+    } catch (error) {
+      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
+        throw new ConflictException('部门编码已存在');
+      }
+      throw error;
+    }
   }
 
   async createUser(input: {
@@ -308,50 +455,116 @@ export class AuthorizationService {
     }
     if (
       input.departmentId &&
-      !(await this.prisma.department.findUnique({
-        where: { id: input.departmentId },
+      !(await this.prisma.department.findFirst({
+        where: { id: input.departmentId, isActive: true },
         select: { id: true },
       }))
     ) {
       throw new NotFoundException('部门不存在');
     }
-    return this.prisma.$transaction(async (tx) => {
-      const user = await tx.user.create({
-        data: {
-          employeeNo: input.employeeNo?.trim() || undefined,
-          displayName: input.displayName.trim(),
-          email: input.email?.trim() || undefined,
-          departmentId: input.departmentId,
-          status: UserStatus.ACTIVE,
-        },
-        select: { id: true, employeeNo: true, displayName: true, email: true, departmentId: true, status: true },
+    try {
+      return await this.prisma.$transaction(async (tx) => {
+        const user = await tx.user.create({
+          data: {
+            employeeNo: input.employeeNo?.trim() || undefined,
+            displayName: input.displayName.trim(),
+            email: input.email?.trim() || undefined,
+            departmentId: input.departmentId,
+            status: UserStatus.ACTIVE,
+            ...(input.departmentId
+              ? {
+                  departmentMemberships: {
+                    create: { departmentId: input.departmentId, isPrimary: true },
+                  },
+                }
+              : {}),
+          },
+          select: { id: true, employeeNo: true, displayName: true, email: true, departmentId: true, status: true },
+        });
+        await tx.identityLink.create({
+          data: {
+            provider: input.identityProvider,
+            subject: input.identitySubject.trim(),
+            userId: user.id,
+            verifiedAt: input.identityProvider === IdentityProvider.LOCAL ? new Date() : undefined,
+          },
+        });
+        return user;
       });
-      await tx.identityLink.create({
-        data: {
-          provider: input.identityProvider,
-          subject: input.identitySubject.trim(),
-          userId: user.id,
-          verifiedAt: input.identityProvider === IdentityProvider.LOCAL ? new Date() : undefined,
-        },
+    } catch (error) {
+      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
+        throw new ConflictException('用户工号、邮箱或外部身份标识已存在');
+      }
+      throw error;
+    }
+  }
+
+  private async buildUserWhere(filter?: UserQueryFilter): Promise<Prisma.UserWhereInput> {
+    const conditions: Prisma.UserWhereInput[] = [];
+    const q = filter?.q?.trim();
+    if (q) {
+      conditions.push({
+        OR: [
+          { displayName: { contains: q } },
+          { employeeNo: { contains: q } },
+          { email: { contains: q } },
+        ],
       });
-      return user;
+    }
+    const departmentId = filter?.departmentId?.trim();
+    if (departmentId) {
+      if (filter?.includeChildren) {
+        const treeIds = await this.departmentTree([departmentId]);
+        const targetIds = treeIds.length ? treeIds : [departmentId];
+        conditions.push({
+          OR: [
+            { departmentId: { in: targetIds } },
+            { departmentMemberships: { some: { departmentId: { in: targetIds } } } },
+          ],
+        });
+      } else {
+        conditions.push({ departmentId });
+      }
+    }
+    const roleCode = filter?.roleCode?.trim();
+    if (roleCode) {
+      conditions.push({ roleAssignments: { some: { role: { code: roleCode } } } });
+    }
+    return conditions.length ? { AND: conditions } : {};
+  }
+
+  async listUsers(limit = 100, filter?: UserQueryFilter) {
+    return this.prisma.user.findMany({
+      where: await this.buildUserWhere(filter),
+      orderBy: [{ displayName: 'asc' }, { id: 'asc' }],
+      take: limit,
+      select: USER_LIST_SELECT,
     });
   }
 
-  async listUsers(limit = 100) {
-    return this.prisma.user.findMany({
-      orderBy: [{ displayName: 'asc' }, { id: 'asc' }],
-      take: limit,
-      select: {
-        id: true,
-        employeeNo: true,
-        displayName: true,
-        email: true,
-        status: true,
-        departmentId: true,
-        roleAssignments: { select: { role: { select: { code: true, name: true } } } },
-      },
-    });
+  async listUsersPage(input: UserQueryFilter & { page?: number; pageSize?: number } = {}) {
+    const page = Number.isInteger(input.page) && (input.page ?? 0) >= 1 ? input.page! : 1;
+    const pageSize = Number.isInteger(input.pageSize)
+      ? Math.min(200, Math.max(1, input.pageSize!))
+      : 50;
+    const where = await this.buildUserWhere(input);
+    const [items, total] = await Promise.all([
+      this.prisma.user.findMany({
+        where,
+        orderBy: [{ displayName: 'asc' }, { id: 'asc' }],
+        skip: (page - 1) * pageSize,
+        take: pageSize,
+        select: USER_LIST_SELECT,
+      }),
+      this.prisma.user.count({ where }),
+    ]);
+    return {
+      items,
+      total,
+      page,
+      pageSize,
+      totalPages: Math.max(1, Math.ceil(total / pageSize)),
+    };
   }
 
   async createFieldGrant(
@@ -436,9 +649,23 @@ export class AuthorizationService {
 
   listDepartments() {
     return this.prisma.department.findMany({
+      where: { isActive: true },
       orderBy: [{ parentId: 'asc' }, { name: 'asc' }, { id: 'asc' }],
       select: { id: true, code: true, name: true, parentId: true },
     });
+  }
+
+  /** 业务协作基础目录：供普通登录用户选择部门与招聘负责人，不包含账号凭据或角色信息 */
+  async directory() {
+    const [departments, users] = await Promise.all([
+      this.listDepartments(),
+      this.prisma.user.findMany({
+        where: { status: UserStatus.ACTIVE },
+        orderBy: [{ displayName: 'asc' }, { id: 'asc' }],
+        select: { id: true, displayName: true, departmentId: true },
+      }),
+    ]);
+    return { departments, users };
   }
 
   listFieldGrants() {
@@ -454,16 +681,22 @@ export class AuthorizationService {
         grantedById: true,
         expiresAt: true,
         createdAt: true,
+        user: { select: { displayName: true, employeeNo: true } },
+        userGroup: { select: { name: true, code: true } },
       },
     });
   }
 
-  private async departmentTree(rootId: string): Promise<string[]> {
-    const ids = new Set<string>([rootId]);
-    let frontier = [rootId];
+  private async departmentTree(rootIds: string[]): Promise<string[]> {
+    const roots = await this.prisma.department.findMany({
+      where: { id: { in: [...new Set(rootIds)] }, isActive: true },
+      select: { id: true },
+    });
+    const ids = new Set(roots.map(({ id }) => id));
+    let frontier = [...ids];
     while (frontier.length) {
       const children = await this.prisma.department.findMany({
-        where: { parentId: { in: frontier } },
+        where: { parentId: { in: frontier }, isActive: true },
         select: { id: true },
       });
       frontier = children.map(({ id }) => id).filter((id) => !ids.has(id));

@@ -27,21 +27,19 @@ Thumbs.db
 *.log
 npm-debug.log*
 
-# AWR local runtime state
-.awr/state.db
-.awr/state.db-*
-.awr/artifacts/
-.awr/mutations/
-.awr/cache/
-.awr/clients/
-.awr/executions/
-
 backend/.env.local
 
 # Local dev file storage
 .storage/
 backend/.storage/
+# 本地 TLS 根证书（公司代理环境）
+backend/.certs/
 
-.awr-native/
-.awr-native.tgz
-.awr-review-draft.json
+# Certificates, private keys, and local secret files
+*.pem
+*.key
+*.p12
+*.pfx
+*.jks
+*.keystore
+.envrc

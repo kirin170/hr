@@ -1,10 +1,10 @@
-# 招聘系统技术设计与开发环境说明
+# TalentFlow ATS 技术设计与开发环境说明
 
 | 项 | 内容 |
 |---|---|
 | 文档版本 | v1.0 |
 | 编写日期 | 2026-11-11 |
-| 最近修订 | 2026-11-11：本地开发改为 Windows 原生服务，不使用 Docker |
+| 最近修订 | 2026-11-21：同步当前实际仓库结构、`dev` 分支流程、环境变量名、钉钉回调路径、排序规则与检查清单 |
 | 配套文档 | `ats-功能需求文档-v1.2.md`、`ats-PRD-v1.0.md` |
 | 适用读者 | 研发、测试、运维、实施 |
 | 文档性质 | 开发基线；前后端技术栈已于 2026-11-11 确认冻结，后续变更需走技术决策记录 |
@@ -15,6 +15,7 @@
 
 ### 0.1 已确认事实
 
+- 系统正式全称为 **TalentFlow 招聘管理系统**；技术文档及仓库说明使用 **TalentFlow ATS**；界面显示 **TalentFlow**，配中文副标题“招聘管理系统”。
 - 当前代码根目录为 **`d:/hr`**，已确认为唯一开发目录（2026-11-11）；PRD 中的原型路径已同步修正为 `d:/hr/src`。
 - 历史路径 `e:/zhaopin` 已不存在，不再保留第二份代码副本；后续开发、构建与文档均以 `d:/hr` 为准。
 - 现有原型为 React 18 + Vite + TypeScript，数据保存在浏览器 `localStorage`，没有后端、数据库和真实鉴权。
@@ -35,9 +36,16 @@
 | 前端 | 保留 React 18 + Vite，逐步迁移到真实 API |
 | 文件存储 | 统一 Storage 接口；开发环境本地磁盘，测试/生产阿里云 OSS |
 | 外部能力 | AI、钉钉、招聘网站适配器全部接口化，开发期使用 Mock |
+| AI 选型方向 | 钉钉/通义优先 + 外部模型兜底；具体能力与切换细则待验证；本期所有结果人工确认后转正式 |
 | 部署形态 | 容器化部署到 ECS；首期不引入 Kubernetes、不拆微服务 |
 
 > **决策状态**：前端 React 18 + Vite + TypeScript，后端 Node.js 22 + TypeScript + NestJS + Prisma，已于 2026-11-11 确认接受。后续如需更换框架，必须重新评估模块边界、接口契约、异步与审计规则。
+
+### 0.3 AI 模型接入策略
+
+- 钉钉/通义优先，外部模型兜底；经统一 `ModelProvider` 接口服务于三个 AI 场景，不将业务模块绑定到单个供应商；业务规则见功能需求 §4.12。
+- 降级边界：优先方案不可用或能力不满足时按配置使用外部模型，各方案均失败时继续按既有规则人工处理；AI 草稿、人工复核、权限和脱敏规则对所有方案一致。
+- 尚待落实：具体供应商与型号、实际租户听记能力、结构化输出和多模态效果，以及切换细则；由 ATS-020/021 技术验证，不把接入策略当作实接验收证据。
 
 ---
 
@@ -117,42 +125,38 @@ Chrome/Edge MV3 扩展 ────────────┘
 
 ---
 
-## 4. 目标仓库结构
+## 4. 仓库结构
+
+> 说明：早期曾规划 `apps/web` + `apps/api` + `apps/worker` 的 monorepo 结构；实际演进中确定采用**根目录前端 + `backend/` 独立工程**的扁平布局，以避免迁移中断。当前仓库权威结构如下：
 
 ```text
 d:/hr/
-├─ apps/
-│  ├─ web/                 # 现有 React 应用迁移至此
-│  ├─ api/                 # NestJS HTTP 服务
-│  ├─ worker/              # BullMQ 消费者与定时任务
-│  └─ extension/           # MV3 浏览器插件
+├─ src/                    # React 18 + Vite 前端应用
+├─ public/                 # 前端静态资源
+├─ backend/                # NestJS 模块化单体 API 与 Worker（含独立 package.json）
+│  ├─ prisma/
+│  │  ├─ schema.prisma     # 数据库模型（唯一权威 Schema）
+│  │  ├─ migrations/       # Prisma 迁移历史（只追加，不改旧文件）
+│  │  └─ seed.mjs          # 默认权限/角色与本地开发管理员种子
+│  ├─ scripts/             # 运维与联调辅助脚本（如邮箱探测）
+│  ├─ src/                 # 业务模块（auth/candidates/jobs/requisitions/intake/mail/ai/dingtalk/attachments/retention/storage/audit/timeline）
+│  ├─ test/                # 端到端测试
+│  └─ .env.example         # 环境变量唯一权威模板
 ├─ packages/
-│  ├─ contracts/           # DTO、Zod Schema、稳定枚举、错误码
-│  ├─ database/            # Prisma Client、事务与仓储公共代码
-│  └─ shared/              # 纯工具函数，不含业务单例
-├─ prisma/
-│  ├─ schema.prisma
-│  ├─ migrations/
-│  └─ seed.ts
-├─ deploy/
-│  ├─ docker-compose.prod.yml  # 测试/生产可选容器编排，本地不使用
-│  └─ nginx/                   # Web 托管与 API 反向代理
-├─ fixtures/
-│  ├─ resumes/             # 脱敏简历样本
-│  └─ extension/           # 脱敏平台 HTML/附件样本
-├─ docs/
-├─ scripts/
-├─ .env.example
-├─ .nvmrc
-└─ package.json            # npm workspaces
+│  └─ domain/              # 跨端共享领域契约/辅助代码
+├─ docs/                   # 文档中心与 verification/ 验收报告
+├─ scripts/                # 仓库级工程脚本
+├─ .github/workflows/      # GitHub Actions CI 门禁
+└─ package.json            # 前端构建与根目录常用代理脚本（dev:web/dev:api/dev:worker/db:*）
 ```
+
+> 注：浏览器扩展（`ATS-011`）尚未纳入仓库，后续可独立置于 `extension/` 目录并补入 CI 构建；根目录若存在空 `prisma/` 占位目录，不作为 Schema 来源，一律以 `backend/prisma/` 为准。
 
 ### 4.1 迁移原则
 
-- 不做一次性重写；先将现有页面移入 `apps/web`，再逐页替换 `localStorage`。
-- `packages/contracts` 只放稳定枚举和接口契约，不复制后端实体实现。
-- 业务规则放在 API 的领域服务中，前端不得自行判断状态能否流转。
-- 现有 `src/types.ts` 按 PRD 重构，不在原类型上继续堆可选字段。
+- 不做一次性重写；保留根目录 `src/`，逐页替换原型演示数据（`src/data.ts`）为真实 API。
+- 业务规则放在 `backend/src/` 的领域服务中，前端不得自行判断状态能否流转。
+- 现有 `src/types.ts` 按 PRD 演进，不以原型六阶段覆盖服务端规范状态枚举。
 
 ---
 
@@ -166,17 +170,40 @@ d:/hr/
 | `JobModule` | 职位、HC、招聘要求、面试方案 |
 | `CandidateModule` | 候选人、阶段流转、筛选、锁定、时间线 |
 | `InterviewModule` | 面试、评价、代填、日程、听记链接 |
-| `OfferModule` | Offer 状态、背调材料、待入职、试用期 |
+| `OfferModule` | PRD §4.2 六个 Offer 阶段及各阶段待处理/接受/不通过子状态、背调材料、待入职、试用期 |
 | `ImportModule` | 上传、邮箱、浏览器插件、查重、导入监控 |
 | `AIModule` | 模型适配、模板版本、草稿、评估任务 |
 | `TalentPoolModule` | 归档、激活、人才库 |
 | `NotificationModule` | 通知规则、钉钉消息、重试 |
 | `ReportModule` | 指标、下钻、报表口径 |
-| `SettingModule` | 字段、原因选项、标签、渠道、插件配置 |
+| `SettingModule` | 管理后台通用配置、字段、字典、原因、表单/面试模板及各集成配置入口；复用对应领域服务 |
 | `AuditModule` | 操作日志、附件访问日志、导出 |
 | `RetentionModule` | 到期识别、删除、清理记录 |
 
 跨模块写入通过领域服务或事件完成，禁止 Controller 之间互相调用。
+
+### 5.1 管理后台与配置实现
+
+范围对应功能需求 §4.14、PRD §9（FR-ADM-1～10）。沿用现有 React Web 与模块化单体 API，提供独立管理入口及左侧分类导航、右侧配置列表/详情，不另建一套身份体系。个人资料和个人通知偏好位于用户菜单；常用配置与高级参数分层展示。
+
+| 管理模块 | 复用能力 |
+|---|---|
+| 组织与成员、角色与权限 | Organization/Identity/Access 的钉钉同步、身份映射、角色、用户组、数据范围和字段授权 |
+| 招聘基础配置、表单与面试模板、原因选项 | Setting 管理通用配置，Job/Candidate/Interview/TalentPool 领域服务使用并校验 |
+| 渠道与导入、钉钉、AI、通知管理 | Import、钉钉适配器、AI、Notification 提供配置、连接测试、运行记录及受控重试入口 |
+| 安全、审计与运行监控 | Audit/Retention、既有服务健康状态与异步任务记录；复用日志、文件访问与清理能力 |
+
+实现约束：
+
+- 配置在服务端持久化并校验，管理入口和读写 API 均校验功能权限；候选人数据范围、敏感字段和附件权限独立校验，后台管理员身份不自动获得敏感数据访问权。
+- 配置保存明确反馈成功或失败，提交后业务界面和新任务读取有效配置；更新采用事务或版本冲突校验，避免并发修改静默覆盖。不能以只改前端状态作为配置生效证据。
+- 字典和原因使用稳定标识并支持启停、排序；模板使用版本或业务记录快照保留既有表单含义。停用/更新不破坏历史显示及统计，不允许直接删除已被引用的数据导致记录失真。
+- 变更记录操作人、对象、时间、requestId 及脱敏的前后值。集成凭据从服务端安全配置读取，仅展示配置状态；不向浏览器返回明文、不写入日志。运行详情、导出和人工重试另做鉴权。
+- 固定九阶段、Offer 六阶段、业务必填条件和招聘周期规则由领域服务强制执行；AI 人工确认是固定条件。后台不可覆盖上述规则，不新增通用流程或审批引擎。
+- 钉钉作为正式组织来源；邮箱附件先进待分配池、人工选职位；不启用虚拟职位自动分配。AI 主选/兜底均执行同一草稿与人工复核契约。
+- 服务连接与异步任务页展示状态、最近处理时间、脱敏失败原因及允许的恢复动作；重试沿用原模块的幂等、重试次数和限流机制，不另造任务执行通道。
+
+ATS-024 交付统一入口、通用配置及配置审计；领域能力按 PRD §9.4 复用原任务接口。管理基础、业务配置、集成管理分层交付，未接入项明确显示状态。对应验证覆盖配置持久化与真实生效、直调 API 越权、敏感权限隔离、审计脱敏、历史兼容及失败恢复；正式集成仍须独立验收。
 
 ---
 
@@ -234,7 +261,7 @@ d:/hr/
 
 - 内部用户优先通过钉钉 OAuth 登录，后端使用授权码换取身份。
 - `dingtalkUserId ↔ systemUserId` 一对一映射。
-- 访问令牌采用 JWT，有效期 15 分钟，值为 `[redacted]`，保存在前端内存。
+- 访问令牌采用 JWT，有效期 15 分钟，保存在前端内存，不落盘且不写入 URL 或日志。
 - 刷新令牌使用轮换机制和 HttpOnly、Secure、SameSite=Lax Cookie，数据库仅存哈希。
 - 首次管理员通过 `POST /api/v1/auth/bootstrap` 一次性创建；服务端要求至少 32 字节的 `INITIAL_ADMIN_SECRET`，并以数据库唯一初始化标记拒绝重复创建。完成后移除环境中的初始化密钥。
 - 本地身份适配仅在 `APP_ENV=local` 且显式设置 `LOCAL_AUTH_ENABLED=true` 时启用；生产环境拒绝本地登录。
@@ -286,14 +313,18 @@ Storage.put() / Storage.getSignedReadUrl() / Storage.delete() / Storage.exists()
 ```text
 ModelProvider
 ├─ MockProvider（默认开发实现）
-└─ QwenProvider（待验证后启用）
+├─ DingTalkProvider / QwenProvider（主选方向；具体能力验证后启用）
+└─ ExternalModelProvider（兜底方向；具体供应商与型号待验证）
 ```
 
+- 上述为适配器设计，不表示已有正式实现；按 §0.3 钉钉/通义优先，外部模型按配置兜底，均失败时降级人工处理。
+- 三场景通过统一接口选择主选/兜底模型，具体切换细则在接入设计中确定；模型切换不改变业务输入输出契约。
 - 模板按 `RESUME_PARSE`、`RESUME_EVAL`、`INTERVIEW_EVAL` 分版本管理。
 - 输出先通过 JSON Schema/Zod 校验，再写入 `AIRun.output`。
 - 模型超时、限流、结构错误分别记录错误码。
 - 模型日志默认不保存完整简历或听记原文，只保存任务 ID、模板版本、耗时与错误。
 - AI 输出始终为草稿，不触发状态流转，不进入 OA 审批结论。
+- 本期全部解析结果须由 HR 显式确认后才能写入正式档案；高置信度也不得绕过确认。`AIRun.output` 可保存草稿，置信度仅辅助核对，后续自动转正式另行开放。
 
 ### 8.3 钉钉适配器
 
@@ -401,29 +432,28 @@ redis-cli -h 127.0.0.1 -p 6379 ping
 
 `mysql` 当前不在 PATH，使用上述完整路径；`redis-cli` 已在 PATH。Redis 返回 `PONG`、MySQL 返回版本号即视为本地依赖就绪。
 
-创建本地数据库（库名可按实际调整）：
+创建本地数据库（库名可按实际调整，统一使用 MySQL 8 默认排序规则 `utf8mb4_0900_ai_ci`）：
 
 ```powershell
-& "C:\Program Files\MySQL\MySQL Server 8.0\bin\mysql.exe" -h 127.0.0.1 -P 3306 -u root -p -e "CREATE DATABASE IF NOT EXISTS talentflow CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;"
+& "C:\Program Files\MySQL\MySQL Server 8.0\bin\mysql.exe" -h 127.0.0.1 -P 3306 -u root -p -e "CREATE DATABASE IF NOT EXISTS talentflow CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci;"
 ```
 
 > Windows 下统一使用 `127.0.0.1`，避免 `localhost` 被解析为 IPv6 导致 MySQL/Redis 连接失败。
 
 ### 9.4 环境变量
 
-仓库只提交 `backend/.env.example`。本地将其复制为被 Git 忽略的 `backend/.env`，并替换示例值；Nest 启动器也支持优先读取 `backend/.env.local`。生产环境通过部署密钥管理注入真实密钥。Prisma CLI 使用 `.env`，因此执行数据库命令时应确保该文件存在。
+仓库只提交 `backend/.env.example`（唯一权威变量清单）。本地将其复制为被 Git 忽略的 `backend/.env`，并替换示例值；Nest 启动器也支持优先读取 `backend/.env.local`。生产环境通过部署密钥管理注入真实密钥。Prisma CLI 使用 `.env`，因此执行数据库命令时应确保该文件存在。
 
-| 分组 | 主要变量 |
+| 分组 | 主要变量（完整列表见 `backend/.env.example`） |
 |---|---|
-| 应用 | `APP_ENV`、`APP_PORT`、`WEB_BASE_URL`、`API_BASE_URL` |
+| 应用 | `APP_ENV`、`APP_PORT`、`API_BASE_URL` |
 | 数据库 | `DATABASE_URL`、`REDIS_URL` |
-| 鉴权 | `JWT_ACCESS_SECRET`、`REFRESH_TOKEN_PEPPER`、`TOKEN_TTL`、`INITIAL_ADMIN_SECRET`、`LOCAL_AUTH_ENABLED`、`LOCAL_AUTH_SECRET` |
-| 文件 | `STORAGE_DRIVER`、`LOCAL_STORAGE_DIR`、`OSS_BUCKET`、`OSS_REGION` |
-| AI | `AI_PROVIDER`、`AI_MODEL`、`AI_API_KEY`、`AI_TIMEOUT_MS` |
-| 钉钉 | `DINGTALK_PROVIDER`、`DINGTALK_APP_KEY`、`DINGTALK_APP_SECRET`、`DINGTALK_CALLBACK_URL` |
-| 邮件 | `MAIL_PROVIDER`、`MAIL_INBOX_HOST`、`MAIL_INBOX_USER`、`MAIL_INBOX_PASSWORD` |
-| 插件 | `EXTENSION_ALLOWED_ORIGINS`、`EXTENSION_TOKEN_TTL` |
-| 限制 | `RESUME_MAX_MB`、`QUEUE_CONCURRENCY`、`SIGNED_URL_TTL_SECONDS` |
+| 鉴权 | `JWT_ACCESS_SECRET`、`REFRESH_TOKEN_PEPPER`、`TOKEN_TTL`、`REFRESH_TOKEN_TTL_DAYS`、`INITIAL_ADMIN_SECRET`、`LOCAL_AUTH_ENABLED`、`LOCAL_ADMIN_IDENTIFIER`、`LOCAL_AUTH_SECRET` |
+| 文件与保留 | `STORAGE_DRIVER`、`LOCAL_STORAGE_DIR`、`STORAGE_SIGNING_SECRET`、`OSS_BUCKET`、`OSS_REGION`、`OSS_ENDPOINT`、`RETENTION_RESUME_DAYS`、`RETENTION_SENSITIVE_DAYS` |
+| AI | `AI_PROVIDER`（正式接入后补齐模型与密钥项） |
+| 钉钉 | `DINGTALK_CLIENT_ID`、`DINGTALK_CLIENT_SECRET`、`DINGTALK_CORP_ID`、`DINGTALK_REDIRECT_URI`、`DINGTALK_LOGIN_SUCCESS_REDIRECT`、`DINGTALK_CALLBACK_TOKEN`、`DINGTALK_CALLBACK_AES_KEY`、`DINGTALK_SYNC_ROOT_DEPARTMENT_ID` |
+| 邮件 | `MAIL_PROVIDER`、`MAIL_INBOX_HOST`、`MAIL_INBOX_PORT`、`MAIL_INBOX_SECURE`、`MAIL_INBOX_USER`、`MAIL_INBOX_PASSWORD`、`MAIL_POLL_INTERVAL_SECONDS` |
+| 限制与队列 | `RESUME_MAX_MB`、`SIGNED_URL_TTL_SECONDS`、`PARSE_MAX_ATTEMPTS`、`QUEUE_CONCURRENCY` |
 
 本地 `backend/.env` 示例由 `backend/.env.example` 提供。设置本机数据库密码、随机访问令牌密钥和刷新令牌 pepper；首次管理员创建前配置一次性初始化密钥。默认关闭本地身份登录：
 
@@ -457,7 +487,7 @@ npm run db:setup
 按需替换 `backend/.env` 中的本机 MySQL 密码和随机开发密钥。新环境创建数据库：
 
 ```powershell
-& "C:\Program Files\MySQL\MySQL Server 8.0\bin\mysql.exe" -h 127.0.0.1 -P 3306 -u root -p -e "CREATE DATABASE IF NOT EXISTS talentflow CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;"
+& "C:\Program Files\MySQL\MySQL Server 8.0\bin\mysql.exe" -h 127.0.0.1 -P 3306 -u root -p -e "CREATE DATABASE IF NOT EXISTS talentflow CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci;"
 ```
 
 在三个终端分别启动 Web、API 和解析 Worker：
@@ -496,6 +526,7 @@ npm run dev:web
 
 - 基础路径：`/api/v1`。
 - 列表优先游标分页；管理类小列表可使用页码分页。
+- 人才库后台不设硬性拉取上限，通过流式加载、分页与索引优化保障性能；「1w+」仅用于人才库统计总量 ≥10000 的展示，阶段 Tab 和报表显示真实数量。
 - 写操作接受 `requestId`；浏览器导入强制 `Idempotency-Key`。
 - 响应统一包含 `requestId`，便于关联日志。
 - 错误结构：
@@ -541,7 +572,7 @@ CI 平台：**GitHub Actions**，工作流见 `.github/workflows/ci.yml`。合�
 
 当前仓库尚无浏览器扩展工程，因此 CI 不构建扩展；扩展纳入仓库后应在此工作流增加对应构建门禁。CI 迁移仅操作临时 MySQL 服务，不连接开发或生产数据库。
 
-数据库迁移不得直接修改已部署迁移文件；通过新迁移演进。
+数据库迁移不得直接修改已部署迁移文件；通过新迁移演进，并统一通过 `npx prisma migrate dev --create-only` 生成精确到秒的时间戳目录名（禁止手工构造整点时间戳，避免并行开发出现同前缀迁移碰撞）。
 
 ---
 
@@ -558,7 +589,7 @@ SLB / Nginx
                  ├─ OSS
                  └─ SLS
 Worker ECS（可独立扩缩容）
-钉钉回调 → HTTPS → API /integrations/dingtalk/callback
+钉钉回调 → HTTPS → API /api/v1/dingtalk/events
 ```
 
 - 构建统一容器镜像，环境差异只通过配置注入。
@@ -606,7 +637,7 @@ Worker ECS（可独立扩缩容）
 5. **浏览器插件**：通用骨架 + 单平台灰度 + 第二平台适配。
 6. **面试、Offer、入职**：主业务链路及权限控制。
 7. **钉钉与 AI 实接**：Mock 替换为正式适配器。
-8. **人才库、内推、报表、设置与上线准备**。
+8. **人才库、来源与推荐人记录、校招门户、报表、设置与上线准备**。
 
 ### 14.2 并行技术验证
 
@@ -636,20 +667,24 @@ Worker ECS（可独立扩缩容）
 - BOSS/猎聘真实适配器：先 fixtures + Mock。
 - 插件签名和企业分发：上线前确定。
 - 数据保留具体期限：先配置化。
-- 报表最终口径、Offer 中文状态名、原因选项初值：不影响核心模型。
+- 招聘周期按功能需求 §4.2 的自然日差计算，同日计 1 天；修改仅限关闭前并留痕，回退保留历次关闭/周期记录；本期已关闭存量不补录、不纳入周期统计。提供在招时长列表，不做超时预警。
+- 周期报表保留部门/招聘负责人/时间段/需求类型，支持用户自定义组合维度；按功能需求 §4.2，仅招聘需求 / HC 列表提供周期区间筛选与周期排序，职位列表不提供周期筛选，需求详情展示周期及相关时间。
+- 邮箱附件按功能需求 §3.1 处理：多个关联招聘邮箱、手工选目标职位、格式分流、无附件不建简历、重复合并/跳过、解析失败转人工。
+- 需求同步与人事修改保存在同一记录，保留 OA 引用和编辑留痕。
+- Offer 按 PRD §4.2 六阶段及子状态建模；不通过/拒绝归档须保存发生阶段、结果及原因。集 A 企业淘汰/归档、集 B 候选人拒绝、集 C 放弃入职独立配置和统计，各含「其他·可填写」及说明，默认初稿见 PRD §3.2。
+- 内推本期仅保留推荐人/来源标识及合并后的来源关联；不建内推门户、不判定有效推荐、不自动结算。
 
-### 15.3 仓库与 CI 基线（2026-11-11 确认）
+### 15.3 仓库与 CI 基线（已与 `AGENTS.md` 对齐）
 
 | 项 | 约定 |
 |---|---|
 | 仓库 | `https://github.com/kirin170/hr.git` |
 | 唯一开发目录 | `d:/hr` |
-| 默认分支 | `master`（保持现状，不强制改名） |
-| 功能分支 | `feature/<模块>-<简述>`；缺陷分支 `fix/<简述>` |
-| 合并方式 | Pull Request → `master`；至少 1 人评审；CI 通过后合并 |
-| 直接推送 | 禁止直接推送 `master`；初始化脚手架的首个提交除外 |
+| 发布分支 | `master`（受保护，禁止直接提交或推送） |
+| 开发分支 | 共享 `dev` 分支（开发前 `git switch dev && git pull --ff-only origin dev`，禁止 force-push 或改写历史） |
+| 合并方式 | Pull Request：`dev` → `master`；至少 1 人评审；两项状态检查（`quality`、`secret-scan`）通过后由仓库所有者合并 |
 | CI 平台 | **GitHub Actions**（仓库托管于 GitHub） |
-| CI 必跑 | 类型检查、Lint、单元/接口测试、前后端与插件构建、Prisma migration 校验、密钥扫描 |
+| CI 必跑 | 类型检查、Lint、单元/接口测试、前后端构建（扩展纳入后补扩展构建）、Prisma migration 校验、密钥扫描 |
 | 版本标签 | 发布使用 `v<主>.<次>.<修订>` 标签，与文档版本区分 |
 
 CI 工作流文件位置：`.github/workflows/ci.yml`。分支保护规则在 GitHub 仓库设置中启用，要求状态检查通过后方可合并。
@@ -658,17 +693,17 @@ CI 工作流文件位置：`.github/workflows/ci.yml`。分支保护规则在 Gi
 
 ## 16. 开发启动检查清单
 
-完成以下项目即可开始第一阶段编码：
+截至 2026-11-21 基线状态（已完成脚手架与早期主链交付）：
 
 - [x] 前后端技术栈已确认并冻结。
 - [x] 仓库与目录唯一：`d:/hr` 为唯一开发目录，PRD 历史路径已清理。
 - [x] Node.js 22 与依赖安装方式统一（v22.20.0 / npm 10.9.3）。
 - [x] API、Worker、Web 的目录和启动方式确定。
-- [x] 本机 MySQL/Redis 服务已启动；Redis 连接验证通过，MySQL 待凭据连接验证。
-- [x] GitHub Actions CI 工作流已提交；仓库分支保护仍需在 GitHub 设置中启用。
-- [ ] Prisma 初版 Schema 覆盖 PRD 核心实体。
-- [ ] 状态机、权限、审计的归属模块明确。
-- [ ] AI、钉钉、招聘平台均有 Mock 接口。
+- [x] 本机 MySQL/Redis 服务已启动并完成隔离临时库迁移验证。
+- [x] GitHub Actions CI 工作流已提交；`master` 分支保护已启用，要求 `quality`、`secret-scan` 通过及至少 1 人 PR 评审，并对管理员生效（2026-11-16）。
+- [x] Prisma Schema 与已提交迁移覆盖当前核心实体（见 `backend/prisma/schema.prisma`）。
+- [x] 状态机、三维权限、审计与附件生命周期模块归属明确并已交付（`ATS-004/005/007/008/009/010/012/017/022`）。
+- [x] AI、钉钉 OA、邮箱 Mock 接口及部分正式适配器（钉钉组织同步、IMAP 邮箱）已落地。
 - [x] `backend/.env.example` 含本地占位值且不含真实密钥。
 - [x] CI 配置执行类型检查、Lint、单元/API 测试、构建、迁移与密钥扫描。
-- [ ] 业务验收人及脱敏测试样本已指定。
+- [ ] 业务验收人及脱敏测试样本已指定（上线验收 `ATS-025` 前落实）。

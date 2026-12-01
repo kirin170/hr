@@ -27,6 +27,14 @@ export function useAppData() {
     return () => { active = false }
   }, [])
 
+  const refreshJobs = useCallback(async () => {
+    try {
+      setApiJobs(await listJobs())
+    } catch {
+      // 保留现有职位列表，避免短暂失败清空选择项
+    }
+  }, [])
+
   useEffect(() => {
     let active = true
     listJobs().then((jobs) => {
@@ -41,5 +49,5 @@ export function useAppData() {
     setData((current) => ({ ...initialData, candidates: current.candidates }))
   }, [])
 
-  return { data, setData, resetData, candidatesLoading, candidatesError, apiJobs }
+  return { data, setData, resetData, candidatesLoading, candidatesError, apiJobs, refreshJobs }
 }
