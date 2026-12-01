@@ -297,6 +297,33 @@ export class AuthorizationService {
     return grants.some((grant) => (action === 'READ' ? grant.canRead : grant.canWrite));
   }
 
+  async sensitiveFieldPermissions(
+    actor: AuthenticatedUser,
+  ): Promise<Record<SensitiveField, { canRead: boolean; canWrite: boolean }>> {
+    const grants = await this.prisma.fieldAccessGrant.findMany({
+      where: {
+        OR: [
+          { userId: actor.id },
+          ...(actor.groupIds.length ? [{ userGroupId: { in: actor.groupIds } }] : []),
+        ],
+        AND: [{ OR: [{ expiresAt: null }, { expiresAt: { gt: new Date() } }] }],
+      },
+      select: { field: true, canRead: true, canWrite: true },
+    });
+    const result: Record<SensitiveField, { canRead: boolean; canWrite: boolean }> = {
+      [SensitiveField.CANDIDATE_CONTACT]: { canRead: false, canWrite: false },
+      [SensitiveField.BACKGROUND_MATERIALS]: { canRead: false, canWrite: false },
+      [SensitiveField.BANK_STATEMENTS]: { canRead: false, canWrite: false },
+    };
+    for (const grant of grants) {
+      const entry = result[grant.field];
+      if (!entry) continue;
+      if (grant.canRead) entry.canRead = true;
+      if (grant.canWrite) entry.canWrite = true;
+    }
+    return result;
+  }
+
   async assertSensitiveFieldAccess(
     actor: AuthenticatedUser,
     field: SensitiveField,
@@ -654,6 +681,8 @@ export class AuthorizationService {
         grantedById: true,
         expiresAt: true,
         createdAt: true,
+        user: { select: { displayName: true, employeeNo: true } },
+        userGroup: { select: { name: true, code: true } },
       },
     });
   }

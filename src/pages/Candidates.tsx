@@ -68,7 +68,7 @@ const kanbanColumns: { key: CandidateMainStage; title: string; color: string }[]
 ]
 
 export function Candidates({ search, initialView = 'list', onOpenCandidate, onAddCandidate, onBulkImport }: CandidatesProps) {
-  const { data, setData, candidatesLoading, candidatesError, apiJobs, toast } = useApp()
+  const { data, setData, candidatesLoading, candidatesError, apiJobs, refreshJobs, toast } = useApp()
   const effective = useEffectiveSettings()
   const channelOptions = effective?.dicts.CHANNEL ?? []
   const tagOptions = effective?.dicts.TAG ?? []
@@ -154,9 +154,10 @@ export function Candidates({ search, initialView = 'list', onOpenCandidate, onAd
 
   useEffect(() => {
     let active = true
+    void refreshJobs()
     listJobs({ status: 'ACTIVE', isVirtual: 'false', pageSize: 100 }).then((items) => { if (active) setAssignableJobs(items) }).catch(() => {})
     return () => { active = false }
-  }, [])
+  }, [refreshJobs])
 
   const pages = Math.max(1, Math.ceil(total / pageSize))
   const goToPage = (next: number) => setPage(Math.min(Math.max(1, Math.trunc(next)), pages))

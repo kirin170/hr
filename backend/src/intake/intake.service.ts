@@ -305,19 +305,20 @@ export class IntakeService {
     const actor = await this.requireActor(body.actorId);
     const name = body.name?.trim();
     if (!name) {
-      throw new BadRequestException('name is required');
+      throw new BadRequestException('候选人姓名不能为空');
     }
 
-    const phone = normalizePhone(body.phone);
-    const email = normalizeEmail(body.email);
-    if (!phone && !email) {
-      throw new BadRequestException('phone or email is required for dedup');
-    }
     await this.authorization.assertSensitiveFieldAccess(
       actor,
       SensitiveField.CANDIDATE_CONTACT,
       'WRITE',
     );
+
+    const phone = normalizePhone(body.phone);
+    const email = normalizeEmail(body.email);
+    if (!phone && !email) {
+      throw new BadRequestException('手工录入需至少填写手机号或邮箱中的一项用于查重');
+    }
 
     const source = body.source ?? INTAKE_SOURCE.MANUAL;
     this.assertSource(source);

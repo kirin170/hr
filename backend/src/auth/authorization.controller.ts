@@ -24,8 +24,11 @@ export class AuthorizationController {
 
   @Get('me')
   @AuditAction('authz.me', 'User')
-  me(@CurrentUser() actor: AuthenticatedUser) {
-    return actor;
+  async me(@CurrentUser() actor: AuthenticatedUser) {
+    return {
+      ...actor,
+      sensitiveFields: await this.authorization.sensitiveFieldPermissions(actor),
+    };
   }
 
   /**

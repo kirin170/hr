@@ -1,5 +1,5 @@
-import { useEffect, useState } from 'react'
-import { Plus, Upload, UserRound, X } from 'lucide-react'
+import { useEffect, useMemo, useState } from 'react'
+import { AlertCircle, Plus, Upload, UserRound, X } from 'lucide-react'
 import { uploadResumes } from '../api'
 import { useApp } from '../context'
 import { useEffectiveSettings } from '../useEffectiveSettings'
@@ -8,7 +8,7 @@ import type { Candidate } from '../types'
 type AddCandidateProps = { onClose: () => void; initialJob?: string }
 
 export function AddCandidateModal({ onClose, initialJob }: AddCandidateProps) {
-  const { addCandidate, toast, apiJobs: availableJobs } = useApp()
+  const { addCandidate, toast, apiJobs: rawAvailableJobs, refreshJobs, me, navigate } = useApp()
   const effective = useEffectiveSettings()
   const [saving, setSaving] = useState(false)
   const [name, setName] = useState('')
@@ -23,6 +23,12 @@ export function AddCandidateModal({ onClose, initialJob }: AddCandidateProps) {
   const [tags, setTags] = useState('')
   const [resumeFile, setResumeFile] = useState<File | null>(null)
   const [step, setStep] = useState<'upload'|'manual'>('manual')
+  const availableJobs = useMemo(
+    () => rawAvailableJobs.filter((item) => item.status !== 'CLOSED'),
+    [rawAvailableJobs],
+  )
+  const canWriteContact = me?.sensitiveFields?.CANDIDATE_CONTACT.canWrite ?? true
+  const canManageFieldGrants = me?.roles.some((role) => role.permissions.includes('authz:field-grant:manage')) ?? false
   const job = availableJobs.find(j => j.id === jobId)
   // 表单必填标记来自管理后台字段配置（ATS-024）；固定必填（姓名）始终校验
   const requiredKeys = new Set(
@@ -39,6 +45,10 @@ export function AddCandidateModal({ onClose, initialJob }: AddCandidateProps) {
   const requiredFields: { key: string; label: string }[] = [...requiredKeys]
     .filter((key) => key in candidateValues)
     .map((key) => ({ key, label: fieldLabel(key) }))
+
+  useEffect(() => {
+    void refreshJobs()
+  }, [refreshJobs])
 
   useEffect(() => {
     if (initialJob && availableJobs.some((item) => item.id === initialJob)) setJobId(initialJob)
@@ -71,10 +81,14 @@ export function AddCandidateModal({ onClose, initialJob }: AddCandidateProps) {
     if (!name.trim()) { toast('请填写候选人姓名', 'info'); return }
     const missing = requiredFields.find((field) => !candidateValues[field.key])
     if (missing) { toast(`请填写${missing.label}（必填）`, 'info'); return }
-    setSaving(true)
-    const colors = ['#6675E8','#19A77C','#E27D62','#D58A28','#BF7BD5']
     const cleanPhone = phone.trim()
     const cleanEmail = email.trim()
+    if (!canWriteContact && (cleanPhone || cleanEmail)) {
+      toast('当前账号暂无联系方式（CANDIDATE_CONTACT）写权限，请留空手机号/邮箱后建档，或先在「角色与权限 → 敏感字段授权」中授权', 'info')
+      return
+    }
+    setSaving(true)
+    const colors = ['#6675E8','#19A77C','#E27D62','#D58A28','#BF7BD5']
     const cleanSchool = school.trim()
     const cleanCompany = company.trim()
     const cleanSummary = summary.trim()
@@ -126,6 +140,20 @@ export function AddCandidateModal({ onClose, initialJob }: AddCandidateProps) {
           <label className="form-field"><span>应聘职位（可选）</span><select value={jobId} onChange={e=>setJobId(e.target.value)}><option value="">进入待分配池</option>{availableJobs.map(j=><option key={j.id} value={j.id}>{j.title} · {j.departmentName || '部门待补充'}</option>)}</select></label>
           <label className="upload-zone"><input type="file" accept=".pdf,.doc,.docx,.png,.jpg,.jpeg" onChange={e=>setResumeFile(e.target.files?.[0] ?? null)}/><span className="upload-icon"><Upload size={24}/></span><strong>{resumeFile?.name || '点击或拖拽上传简历'}</strong><p>支持 PDF、Word、图片格式，单个文件不超过 20 MB</p><small>上传后将自动入库并触发简历解析</small></label>
         </> : <>
+          {!canWriteContact && (
+            <div className="form-notice form-notice-error">
+              <AlertCircle size={15} />
+              <span>
+                当前账号暂无联系方式写入权限：留空手机号和邮箱仍可创建候选人；如需录入联系方式，需在「系统管理 → 角色与权限 → 敏感字段授权」授予 <code>CANDIDATE_CONTACT</code> 写权限。
+                {canManageFieldGrants && (
+                  <>
+                    {' '}
+                    <button type="button" className="text-button" onClick={() => { onClose(); navigate('adminAuth') }}>前往授权</button>
+                  </>
+                )}
+              </span>
+            </div>
+          )}
           <div className="form-grid"><label className="form-field"><span>候选人姓名 {mark('name')}</span><input value={name} onChange={e=>setName(e.target.value)} placeholder="请输入姓名" autoFocus/></label><label className="form-field"><span>手机号 {mark('phone')}</span><input value={phone} onChange={e=>setPhone(e.target.value)} placeholder="请输入手机号"/></label></div>
           <label className="form-field"><span>邮箱 {mark('email')}</span><input type="email" value={email} onChange={e=>setEmail(e.target.value)} placeholder="name@example.com"/></label>
           <div className="form-grid"><label className="form-field"><span>应聘职位</span><select value={jobId} onChange={e=>setJobId(e.target.value)}><option value="">待分配职位</option>{availableJobs.map(j=><option key={j.id} value={j.id}>{j.title} · {j.departmentName || '部门待补充'}</option>)}</select></label><label className="form-field"><span>简历来源 {mark('channel')}</span><select value={source} onChange={e=>setSource(e.target.value)}>{channelOptions.map(option=><option key={option}>{option}</option>)}</select></label></div>

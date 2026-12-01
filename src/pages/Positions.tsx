@@ -30,7 +30,7 @@ const statusLabel: Record<string, string> = { ACTIVE: '招聘中', CLOSED: '已�
 const today = () => new Date().toISOString().slice(0, 10)
 
 export function Positions() {
-  const { toast } = useApp()
+  const { toast, refreshJobs } = useApp()
   const [tab, setTab] = useState<Tab>('jobs')
   const [departments, setDepartments] = useState<ApiDepartment[]>([])
   const [users, setUsers] = useState<ApiUser[]>([])
@@ -140,6 +140,7 @@ export function Positions() {
       const result = await closeJob(job.id)
       toast(result.changed ? `职位 ${job.code} 已关闭，流程中候选人不受影响` : '职位已是关闭状态')
       void loadJobs()
+      void refreshJobs()
     } catch (error) {
       toast(error instanceof Error ? error.message : '关闭职位失败', 'info')
     }
@@ -258,7 +259,7 @@ export function Positions() {
       <div className="table-footer"><span>{requisitionLoading ? '加载中…' : `共 ${requisitionTotal} 条需求；周期筛选与排序均在招聘需求列表内`}</span></div>
     </section>}
 
-    {jobForm && <JobFormModal job={jobForm} departments={departments} users={users} onClose={() => setJobForm(null)} onSaved={() => { setJobForm(null); void loadJobs() }} />}
+    {jobForm && <JobFormModal job={jobForm} departments={departments} users={users} onClose={() => setJobForm(null)} onSaved={() => { setJobForm(null); void loadJobs(); void refreshJobs() }} />}
     {requisitionForm && <RequisitionFormModal requisition={requisitionForm} users={users} onClose={() => setRequisitionForm(null)} onSaved={() => { setRequisitionForm(null); void loadRequisitions() }} />}
     {oaEventsOpen && <OaEventsModal onClose={() => setOaEventsOpen(false)} />}
     {closingRequisition && <DateActionModal title="关闭招聘需求" description="关闭后系统写入关闭时间并计算需求级自然日周期；HC 满员仅提示，不会自动关闭。" initialDate={today()} confirmLabel="确认关闭" onClose={() => setClosingRequisition(null)} onSubmit={async (date) => { await closeRequisition(closingRequisition.id, date); toast('需求已关闭并计算招聘周期'); setClosingRequisition(null); void loadRequisitions() }} />}

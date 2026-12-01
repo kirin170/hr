@@ -9,11 +9,12 @@ import { msg, scopeLabel } from './shared'
 type AuthTab = 'roles' | 'groups' | 'grants'
 
 export function AdminAuthPage() {
-  const { toast } = useApp()
+  const { toast, refreshMe, me } = useApp()
   const [tab, setTab] = useState<AuthTab>('roles')
   const [roles, setRoles] = useState<AuthzRole[]>([])
   const [groups, setGroups] = useState<AuthzGroup[]>([])
   const [users, setUsers] = useState<AuthzUser[]>([])
+  const [userSearch, setUserSearch] = useState('')
   const [grants, setGrants] = useState<FieldGrantRow[]>([])
   const [groupDraft, setGroupDraft] = useState({ code: '', name: '' })
   const [memberDraft, setMemberDraft] = useState({ groupId: '', userId: '' })
@@ -29,21 +30,42 @@ export function AdminAuthPage() {
   const [busy, setBusy] = useState('')
 
   const load = useCallback(async () => {
-    const [roleRows, groupRows, userRows, grantRows] = await Promise.all([
+    const [roleRows, groupRows, grantRows] = await Promise.all([
       api.listAuthzRoles().catch(() => [] as AuthzRole[]),
       api.listAuthzGroups().catch(() => [] as AuthzGroup[]),
-      api.listAuthzUsers({ limit: 5000 }).catch(() => [] as AuthzUser[]),
       api.listFieldGrants().catch(() => [] as FieldGrantRow[]),
     ])
     setRoles(roleRows)
     setGroups(groupRows)
-    setUsers(userRows)
     setGrants(grantRows)
     setMemberDraft((prev) => ({
       groupId: prev.groupId || groupRows[0]?.id || '',
-      userId: prev.userId || userRows[0]?.id || '',
+      userId: prev.userId,
     }))
   }, [])
+
+  useEffect(() => {
+    let active = true
+    const timer = window.setTimeout(() => {
+      const q = userSearch.trim() || undefined
+      void api.listAuthzUsers({ limit: 50, q })
+        .then((rows) => {
+          if (!active) return
+          const merged = me && !q && !rows.some((u) => u.id === me.id)
+            ? [{ id: me.id, employeeNo: null, displayName: me.displayName, email: null, status: 'ACTIVE', departmentId: me.departmentId, roleAssignments: [] }, ...rows]
+            : rows
+          setUsers(merged)
+          setMemberDraft((prev) => ({ ...prev, userId: prev.userId || merged[0]?.id || '' }))
+        })
+        .catch(() => {
+          if (active) setUsers([])
+        })
+    }, userSearch ? 200 : 0)
+    return () => {
+      active = false
+      window.clearTimeout(timer)
+    }
+  }, [userSearch, me])
 
   useEffect(() => {
     let active = true
@@ -61,6 +83,7 @@ export function AdminAuthPage() {
     try {
       await action()
       await load()
+      void refreshMe()
       toast(success)
       return true
     } catch (err) {
@@ -188,6 +211,12 @@ export function AdminAuthPage() {
                 <option key={group.id} value={group.id}>{group.name} ({group.code})</option>
               ))}
             </select>
+            <input
+              className="admin-input admin-input-sm"
+              placeholder="筛选成员…"
+              value={userSearch}
+              onChange={(e) => setUserSearch(e.target.value)}
+            />
             <select
               className="admin-select"
               value={memberDraft.userId}
@@ -229,8 +258,8 @@ export function AdminAuthPage() {
             <thead><tr><th>字段</th><th>对象</th><th>权限</th><th>到期</th><th>操作</th></tr></thead>
             <tbody>
               {grants.map((grant) => {
-                const userName = grant.userId ? users.find((u) => u.id === grant.userId)?.displayName : null
-                const groupName = grant.userGroupId ? groups.find((g) => g.id === grant.userGroupId)?.name : null
+                const userName = grant.user?.displayName || (grant.userId ? users.find((u) => u.id === grant.userId)?.displayName : null)
+                const groupName = grant.userGroup?.name || (grant.userGroupId ? groups.find((g) => g.id === grant.userGroupId)?.name : null)
                 return (
                   <tr key={grant.id}>
                     <td><strong>{grant.field}</strong></td>
@@ -271,6 +300,14 @@ export function AdminAuthPage() {
               <option value="USER">按用户</option>
               <option value="GROUP">按权限组</option>
             </select>
+            {grantDraft.targetType === 'USER' && (
+              <input
+                className="admin-input admin-input-sm"
+                placeholder="筛选用户…"
+                value={userSearch}
+                onChange={(e) => setUserSearch(e.target.value)}
+              />
+            )}
             <select
               className="admin-select"
               value={grantDraft.targetId}

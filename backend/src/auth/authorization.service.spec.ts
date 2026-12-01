@@ -113,6 +113,16 @@ describe('AuthorizationService', () => {
         'WRITE',
       ),
     ).rejects.toBeInstanceOf(ForbiddenException);
+
+    mocks.fieldAccessGrantFindMany.mockResolvedValueOnce([
+      { field: SensitiveField.CANDIDATE_CONTACT, canRead: true, canWrite: false },
+      { field: SensitiveField.BACKGROUND_MATERIALS, canRead: true, canWrite: true },
+    ]);
+    await expect(authorization.sensitiveFieldPermissions(actor)).resolves.toEqual({
+      CANDIDATE_CONTACT: { canRead: true, canWrite: false },
+      BACKGROUND_MATERIALS: { canRead: true, canWrite: true },
+      BANK_STATEMENTS: { canRead: false, canWrite: false },
+    });
   });
 
   it('judges intake records by data scope for intake and attachment access', async () => {

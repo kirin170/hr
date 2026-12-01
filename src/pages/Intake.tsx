@@ -130,6 +130,8 @@ export function Intake({
       .catch(() => setJobs([]))
   }, [])
 
+  const activeJobs = useMemo(() => jobs.filter((job) => job.status !== 'CLOSED'), [jobs])
+
   return (
     <div className="page-stack">
       {!embedded && (
@@ -162,9 +164,9 @@ export function Intake({
         })}
       </div>
 
-      {tab === 'upload' && <UploadTab jobs={jobs} />}
-      {tab === 'manual' && <ManualTab jobs={jobs} />}
-      {tab === 'email' && <EmailTab jobs={jobs} />}
+      {tab === 'upload' && <UploadTab jobs={activeJobs} />}
+      {tab === 'manual' && <ManualTab jobs={activeJobs} />}
+      {tab === 'email' && <EmailTab jobs={activeJobs} />}
       {tab === 'excel' && <ExcelTab />}
       {tab === 'records' && <RecordsTab jobs={jobs} />}
       {tab === 'sources' && <SourceRecords />}
@@ -332,7 +334,7 @@ function UploadTab({ jobs }: { jobs: JobListItem[] }) {
 }
 
 function ManualTab({ jobs }: { jobs: JobListItem[] }) {
-  const { toast } = useApp()
+  const { toast, me, navigate } = useApp()
   const [form, setForm] = useState({
     name: '',
     phone: '',
@@ -346,10 +348,20 @@ function ManualTab({ jobs }: { jobs: JobListItem[] }) {
   })
   const [busy, setBusy] = useState(false)
   const [results, setResults] = useState<IntakeResult[]>([])
+  const canWriteContact = me?.sensitiveFields?.CANDIDATE_CONTACT.canWrite ?? true
+  const canManageFieldGrants = me?.roles.some((role) => role.permissions.includes('authz:field-grant:manage')) ?? false
 
   const submit = async () => {
     if (!form.name.trim()) {
       toast('姓名必填', 'info')
+      return
+    }
+    if (!canWriteContact) {
+      toast('当前账号暂无候选人联系方式（CANDIDATE_CONTACT）写入权限，请先在「角色与权限 → 敏感字段授权」中授权', 'info')
+      return
+    }
+    if (!form.phone.trim() && !form.email.trim()) {
+      toast('手工录入需至少填写手机号或邮箱中的一项用于查重', 'info')
       return
     }
     setBusy(true)
@@ -390,13 +402,27 @@ function ManualTab({ jobs }: { jobs: JobListItem[] }) {
       <div className="panel-header">
         <div>
           <h3><PenLine size={15} />手工录入</h3>
-          <p>解析失败降级人工录入的兜底入口；手机号与邮箱参与查重。</p>
+          <p>解析失败降级人工录入的兜底入口；手机号与邮箱至少填写一项用于查重。</p>
         </div>
       </div>
+      {!canWriteContact && (
+        <div className="form-notice form-notice-error" style={{ margin: '0 19px 12px' }}>
+          <AlertCircle size={15} />
+          <span>
+            当前账号暂无候选人联系方式（<code>CANDIDATE_CONTACT</code>）写入权限，无法提交手工录入。请联系管理员在「系统管理 → 角色与权限 → 敏感字段授权」授予写权限。
+            {canManageFieldGrants && (
+              <>
+                {' '}
+                <button type="button" className="text-button" onClick={() => navigate('adminAuth')}>前往敏感字段授权</button>
+              </>
+            )}
+          </span>
+        </div>
+      )}
       <div className="intake-form-grid">
         <label className="form-field"><span>姓名<em>*</em></span><input value={form.name} onChange={(event) => setForm({ ...form, name: event.target.value })} placeholder="候选人姓名" /></label>
-        <label className="form-field"><span>手机号</span><input value={form.phone} onChange={(event) => setForm({ ...form, phone: event.target.value })} placeholder="11 位手机号" /></label>
-        <label className="form-field"><span>邮箱</span><input value={form.email} onChange={(event) => setForm({ ...form, email: event.target.value })} placeholder="name@example.com" /></label>
+        <label className="form-field"><span>手机号<small>（与邮箱至少填一项）</small></span><input value={form.phone} onChange={(event) => setForm({ ...form, phone: event.target.value })} placeholder="11 位手机号" /></label>
+        <label className="form-field"><span>邮箱<small>（与手机号至少填一项）</small></span><input value={form.email} onChange={(event) => setForm({ ...form, email: event.target.value })} placeholder="name@example.com" /></label>
         <JobPicker jobs={jobs} value={form.jobId} onChange={(jobId) => setForm({ ...form, jobId })} />
         <label className="form-field">
           <span>简历来源</span>

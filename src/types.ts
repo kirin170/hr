@@ -152,6 +152,8 @@ export type ApiJob = {
   location: string | null
   headcount: number
   hiredCount: number
+  status?: 'ACTIVE' | 'CLOSED'
+  isVirtual?: boolean
 }
 
 export type JobListItem = ApiJob & {
@@ -584,6 +586,8 @@ export type RoleGrant = {
   permissions: string[]
 }
 
+export type SensitiveFieldKey = 'CANDIDATE_CONTACT' | 'BACKGROUND_MATERIALS' | 'BANK_STATEMENTS'
+
 export type CurrentUser = {
   id: string
   displayName: string
@@ -591,6 +595,7 @@ export type CurrentUser = {
   departmentIds: string[]
   groupIds: string[]
   roles: RoleGrant[]
+  sensitiveFields?: Record<SensitiveFieldKey, { canRead: boolean; canWrite: boolean }>
 }
 
 export type ConfigEntity = 'JOB' | 'REQUISITION' | 'CANDIDATE'
@@ -820,4 +825,6 @@ export type FieldGrantRow = {
   grantedById: string
   expiresAt: string | null
   createdAt: string
+  user?: { displayName: string; employeeNo?: string | null } | null
+  userGroup?: { name: string; code?: string } | null
 }

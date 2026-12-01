@@ -44,7 +44,7 @@ const pageMeta: Record<PageKey, { title: string; subtitle: string }> = {
 }
 
 export default function App() {
-  const { data, setData, resetData, candidatesLoading, candidatesError, apiJobs } = useAppData()
+  const { data, setData, resetData, candidatesLoading, candidatesError, apiJobs, refreshJobs } = useAppData()
   const [page, setPage] = useState<PageKey>('dashboard')
   const [intakeTab, setIntakeTab] = useState<IntakeHubTab>('ingest')
   const [candidateView, setCandidateView] = useState<'list' | 'cards' | 'kanban'>('list')
@@ -56,6 +56,14 @@ export default function App() {
   const [interviewOpenKey, setInterviewOpenKey] = useState(0)
   const [toasts, setToasts] = useState<Toast[]>([])
   const [me, setMe] = useState<CurrentUser | null>(null)
+
+  const refreshMe = useCallback(async () => {
+    try {
+      setMe(await getCurrentUser())
+    } catch {
+      setMe(null)
+    }
+  }, [])
 
   useEffect(() => {
     let active = true
@@ -136,7 +144,7 @@ export default function App() {
   const meta = pageMeta[page]
 
   return (
-    <AppProvider {...{ data, setData, resetData, candidatesLoading, candidatesError, apiJobs, selectedCandidateId, openCandidate, addToast, toasts, dismissToast }}>
+    <AppProvider {...{ data, setData, resetData, candidatesLoading, candidatesError, apiJobs, refreshJobs, me, refreshMe, navigate, selectedCandidateId, openCandidate, addToast, toasts, dismissToast }}>
       <div className="app-shell">
         <Sidebar page={page} onNavigate={navigate} me={me} />
         <div className="app-main">

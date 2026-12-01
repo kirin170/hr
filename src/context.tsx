@@ -1,5 +1,5 @@
 import React, { createContext, useCallback, useContext, useMemo } from 'react'
-import type { ApiJob, AppData, Candidate, Interview } from './types'
+import type { ApiJob, AppData, Candidate, CurrentUser, Interview, PageKey } from './types'
 import { createCandidate as createCandidateRequest, updateCandidateStage } from './api'
 
 export type Toast = { id: number; message: string; type?: 'success' | 'info' }
@@ -11,6 +11,10 @@ type AppContextValue = {
   candidatesLoading: boolean
   candidatesError: string | null
   apiJobs: ApiJob[]
+  refreshJobs: () => Promise<void>
+  me: CurrentUser | null
+  refreshMe: () => Promise<void>
+  navigate: (page: PageKey) => void
   toast: (message: string, type?: Toast['type']) => void
   toasts: Toast[]
   dismissToast: (id: number) => void
@@ -29,6 +33,10 @@ type AppProviderProps = {
   candidatesLoading: boolean
   candidatesError: string | null
   apiJobs: ApiJob[]
+  refreshJobs: () => Promise<void>
+  me: CurrentUser | null
+  refreshMe: () => Promise<void>
+  navigate: (page: PageKey) => void
   selectedCandidateId: string | null
   openCandidate: (id: string | null) => void
   addToast: (message: string, type?: Toast['type']) => void
@@ -39,7 +47,7 @@ type AppProviderProps = {
 
 const AppContext = createContext<AppContextValue | null>(null)
 
-export function AppProvider({ data, setData, resetData, candidatesLoading, candidatesError, apiJobs, selectedCandidateId, openCandidate, addToast, toasts, dismissToast, children }: AppProviderProps) {
+export function AppProvider({ data, setData, resetData, candidatesLoading, candidatesError, apiJobs, refreshJobs, me, refreshMe, navigate, selectedCandidateId, openCandidate, addToast, toasts, dismissToast, children }: AppProviderProps) {
   const addCandidate = useCallback(async (candidate: Candidate) => {
     const created = await createCandidateRequest(candidate)
     setData((prev) => ({
@@ -77,6 +85,10 @@ export function AppProvider({ data, setData, resetData, candidatesLoading, candi
       candidatesLoading,
       candidatesError,
       apiJobs,
+      refreshJobs,
+      me,
+      refreshMe,
+      navigate,
       selectedCandidateId,
       openCandidate,
       toasts,
@@ -94,6 +106,10 @@ export function AppProvider({ data, setData, resetData, candidatesLoading, candi
       candidatesLoading,
       candidatesError,
       apiJobs,
+      refreshJobs,
+      me,
+      refreshMe,
+      navigate,
       selectedCandidateId,
       openCandidate,
       toasts,
