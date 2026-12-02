@@ -1,5 +1,13 @@
 import { PrismaClient } from '@prisma/client';
 
+for (const envFile of ['.env.local', '.env']) {
+  try {
+    process.loadEnvFile(envFile);
+  } catch {
+    // 文件不存在时忽略，CI/生产环境由外部注入变量
+  }
+}
+
 const prisma = new PrismaClient();
 
 const permissions = [

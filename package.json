@@ -4,6 +4,8 @@
   "version": "0.1.0",
   "type": "module",
   "scripts": {
+    "local:setup": "powershell -ExecutionPolicy Bypass -File scripts/local-setup.ps1",
+    "local:start": "powershell -ExecutionPolicy Bypass -File scripts/local-start.ps1",
     "dev": "vite --host 127.0.0.1 --port 4173",
     "dev:web": "npm run dev",
     "dev:api": "npm --prefix backend run start:dev",
