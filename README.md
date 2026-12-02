@@ -33,6 +33,7 @@
 │   ├── scripts/          # 运维与排查脚本（邮箱检查、TLS/听记探测）
 │   └── .env.example      # 后端环境变量唯一权威模板
 ├── extension/            # Chrome/Edge MV3 浏览器简历导入扩展（骨架阶段）
+├── scripts/              # Windows 本地一键初始化与启动脚本
 ├── docs/                 # 交接手册、业务需求、PRD、技术设计、API 与上线清单
 ├── AGENTS.md             # Git 分支规范与 AI 辅助补充开发护栏
 └── package.json          # 根目录常用启动、构建与数据库命令
@@ -42,24 +43,22 @@
 
 ## 快速本地启动（Windows 原生，无需 Docker）
 
-前置依赖：**Node.js 22**、**MySQL 8**、**Redis 7**。详细安装、空库初始化与常见排障见 [本地开发运行手册](docs/ats-本地开发运行手册.md)。
+前置依赖：**Git**、**Node.js 22**、**MySQL 8**、**Redis 7**。本地启动**无需任何第三方密钥**（钉钉/AI/邮箱/OSS 默认为本地 Mock 或安全关闭状态），只需要你本机自己的 MySQL 密码。详细安装与故障速查见 [本地开发运行手册](docs/ats-本地开发运行手册.md)。
 
 ```powershell
-# 1. 安装依赖并生成本地环境变量文件
-npm ci
-npm ci --prefix backend
-if (-not (Test-Path backend/.env)) { Copy-Item backend/.env.example backend/.env }
+# 1. 拉取代码并切换到开发分支
+git clone https://github.com/kirin170/hr.git
+cd hr
+git switch dev
 
-# 2. 修改 backend/.env 中的 DATABASE_URL 后，对新建空库执行初始化
-npm run db:setup
+# 2. 一键初始化（自动装依赖、生成本机随机密钥、引导填本机 MySQL 密码并建表）
+npm run local:setup
 
-# 3. 分别在三个终端启动 Web、API 和异步 Worker
-npm run dev:web
-npm run dev:api
-npm run dev:worker
+# 3. 一键启动（自动弹出 Web / API / Worker 三个运行窗口）
+npm run local:start
 ```
 
-- 前端访问地址：`http://localhost:4173`（本地开发管理员默认账号 `admin` / 密码 `admin`，仅限本地使用）
+- 前端访问地址：`http://localhost:4173`（本地开发默认管理员：账号 `admin` / 密码 `admin`，仅限本地使用）
 - 后端 API 地址：`http://localhost:3000`
 - 公开校招投递门户：`http://localhost:4173/campus`
 
